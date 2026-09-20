@@ -356,6 +356,29 @@ The things in there that are load-bearing and easy to undo:
   season — so the boundaries stay the best ones for the count that remains. Only
   *adjacent* arcs are compared, so a year with two separate wet seasons keeps
   both even though they share a name.
+- **A short arc that is the year's most nothing is a hand-over, and folds too.**
+  `MERGE_DISTANCE` asks whether an arc is the *same* as its neighbour, and so
+  cannot see the other failure: an arc that is not the same as either neighbour
+  but lies *between* them. Every real season owns an extreme — the greenest
+  stretch, the wettest, the coldest — so an arc whose level falls strictly
+  between its two neighbours' on *every* gated axis at once is the year changing
+  seasons, not a season. Oaxaca is the case: six weeks between its hot bare
+  spring and its wet green summer, with temperature, rain, EVI, dew point and
+  cloud all mid-way across, drawn as a "Warm wet season" of its own. Two things
+  about the rule:
+  - **It is capped at `MAX_TRANSITION_DAYS`, and that cap is the whole rule.**
+    Betweenness alone also describes Sydney's cooling stretch and Christchurch's
+    autumn, 84 and 91 days, which are shoulders people live through and which
+    the `SHOULDER_TREND` vocabulary exists to name. The fold is for a hand-over
+    given the same standing as the seasons either side of it, not for every
+    shoulder.
+  - **`MIN_GAIN` cannot do this job.** Oaxaca's fourth arc gains 0.090 of
+    explained variance — *more* than the fourth season of Oakland (0.086),
+    Sydney (0.083) or Mumbai (0.082) — so any threshold raised far enough to
+    reach it removes theirs first, and at 0.10 Nairobi loses its short rains and
+    Mumbai its post-monsoon. The arc is not weakly supported; it is strongly
+    supported and shaped wrong. (The rate features are what buy it: at
+    `RATE_WEIGHT` 0 it gains 0.049 and `chooseCount` refuses it outright.)
 - **A word comes from the absolute value; its side comes from the z-score.** A
   z-score is relative to the location's own year, so Darwin's coolest season —
   86 °F — came out "cold", which is true of the statistic and false of the place.
@@ -1058,7 +1081,7 @@ There is no test suite. The project has no test runner, no test files, and no CI
 | Task | Files to touch |
 |------|---------------|
 | Add a new data ring | `ringDefs.js`, `controls.js` (legend), `fetch/climate.js` or new fetch module, `state.js` |
-| Change how seasons are found, counted or named | `src/data/seasons.js` (`SEASON_AXES` gates and vocabulary, `MIN_GAIN`, `RATE_WEIGHT`, `MERGE_DISTANCE`, `NEAR_MISS`, `QUARTET_*`, `nameFromSignature`) — then `npm run seasons-report` |
+| Change how seasons are found, counted or named | `src/data/seasons.js` (`SEASON_AXES` gates and vocabulary, `MIN_GAIN`, `RATE_WEIGHT`, `MERGE_DISTANCE`, `MAX_TRANSITION_DAYS`, `NEAR_MISS`, `QUARTET_*`, `nameFromSignature`) — then `npm run seasons-report` |
 | Change how the seasons band looks | `src/draw/seasons.js` |
 | Change the seasons modal | `src/ui/seasonsChart.js`; what it plots comes from `seasons.axes[].series` and `datesFrom` in `computeSeasons` |
 | Add a chart modal | `openChartModal` in `src/ui/ringChart.js` for the shell, `src/ui/yearAxis.js` for the solstice-to-solstice axis |

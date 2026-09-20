@@ -84,6 +84,16 @@ const NEAR_MISS = 0.75;
 // features split.
 const MERGE_DISTANCE = 0.35;
 
+// The longest arc that may be folded away as a hand-over between its
+// neighbours (see the fold loop). A season is the year's *most* something; an
+// arc that is the most of nothing is where two seasons change places. That
+// alone is not enough to fold on, because a long shoulder is a season people
+// live through — Sydney's cooling stretch and Christchurch's autumn are both
+// pure hand-overs by the geometry and both run 84–91 days. This cap keeps the
+// fold to the case it was written for: a few weeks of handover given the same
+// standing as the seasons on either side of it.
+const MAX_TRANSITION_DAYS = 60;
+
 // How fast temperature must be moving (as a rate z-score) for a shoulder with
 // nothing remarkable in its levels to be named for its direction of travel.
 const SHOULDER_TREND = 0.5;
@@ -567,7 +577,35 @@ export function computeSeasons(data) {
   let arcs = arcsOf(table[k]);
   while (k > 2) {
     const next = j => arcs[(j + 1) % arcs.length];
-    if (!arcs.some((a, j) => a.name === next(j).name || distance(a, next(j)) < MERGE_DISTANCE)) break;
+    const prev = j => arcs[(j - 1 + arcs.length) % arcs.length];
+
+    // A hand-over, rather than a season: a short arc that is the year's most
+    // nothing. `distance` asks whether an arc is the SAME as its neighbour and
+    // cannot see this one — the arc is not the same as either, it is BETWEEN
+    // them, and sits a comfortable 0.9–1.3 from both. What gives it away is
+    // that every other arc in the year owns an extreme (the greenest stretch,
+    // the wettest, the coldest) while this one is the highest or lowest on
+    // nothing: on every gated axis at once its level falls strictly between
+    // its two neighbours', which is what a year looks like while it is
+    // changing seasons rather than while it is in one.
+    //
+    // Oaxaca is the case: between its hot bare spring and its wet green summer
+    // the fit spent a season on the six weeks when temperature, rain, EVI, dew
+    // point and cloud were all mid-way across. The rate features are what buy
+    // it — at RATE_WEIGHT 0 the fourth arc gains 0.049 and `chooseCount`
+    // refuses it — so this is the flank-splitting RATE_WEIGHT is damped
+    // against, surviving the damping. It cannot be caught by raising MIN_GAIN
+    // instead: that arc gains 0.090, MORE than the fourth season of Oakland,
+    // Sydney or Mumbai, so any threshold that reaches it takes theirs first.
+    const handover = (a, j) => a.days <= MAX_TRANSITION_DAYS
+      && a.days < prev(j).days && a.days < next(j).days
+      && axes.every(ax => {
+        const p = prev(j).signature[ax.id], n = next(j).signature[ax.id], v = a.signature[ax.id];
+        return v > Math.min(p, n) && v < Math.max(p, n);
+      });
+
+    if (!arcs.some((a, j) => a.name === next(j).name || distance(a, next(j)) < MERGE_DISTANCE
+        || handover(a, j))) break;
     do { k--; } while (k > 2 && shortestArc(table[k].bounds) < MIN_SEASON_DAYS);
     arcs = arcsOf(table[k]);
   }
