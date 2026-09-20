@@ -1,5 +1,5 @@
 import { RING_DEFS } from '../data/ringDefs.js';
-import { ringOrder, ringState, displayState, currentData, seasons } from '../state.js';
+import { ringOrder, ringState, displayState, currentData, seasons, ringHasData } from '../state.js';
 import { seasonRangeLabel } from '../data/seasons.js';
 import { savePrefs } from '../data/prefs.js';
 import { rebuildLegend } from './legend.js';
@@ -152,9 +152,23 @@ export function refreshSourceBadges() {
 
   const meta = currentData.meta;
   RING_DEFS.forEach(r => {
+    // The wheel now leaves an empty ring out altogether (computeRingLayouts), so
+    // the panel has to account for it: without a word here, switching the ring
+    // on would appear to do nothing whatsoever. A stage still in flight is not
+    // the same thing — it says nothing yet and shades nothing, so a slow fetch
+    // never flashes "no data" on its way to arriving.
+    const pending = /fetching/i.test(meta?.[r.id]?.source ?? '');
+    const empty = !ringHasData(r.id) && !pending;
+    document.querySelector(`.ring-row[data-id="${r.id}"]`)?.classList.toggle('no-data', empty);
+
     const el = document.getElementById(`rs-${r.id}`);
     if (!el) return;
-    if (meta?.[r.id]) {
+    if (empty) {
+      el.textContent = r.categorical ? 'none found' : 'no data';
+      el.title = r.categorical
+        ? (seasons.note ?? 'No seasons were derived for this location.')
+        : `No ${r.label.toLowerCase()} data for this location — the ring is left off the wheel.`;
+    } else if (meta?.[r.id]) {
       el.textContent = meta[r.id].sourceInterval;
       el.title = meta[r.id].source;
     } else {

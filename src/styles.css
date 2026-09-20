@@ -57,6 +57,14 @@ display:flex; align-items:center; justify-content:center; padding:0; line-height
 .toggle.on { background: var(--ink); }
 .toggle::after { content:''; position: absolute; width: 11px; height: 11px; background: white; border-radius: 50%; top: 2px; left: 2px; transition: left .2s; }
 .toggle.on::after { left: 15px; }
+
+/* A ring this location has no data for. The wheel leaves it out entirely, so
+   the row is shaded and its badge says so outright — the controls beneath it
+   would otherwise look live while changing nothing. The toggle stays usable:
+   it records intent for the next location, which may well have the series. */
+.ring-row.no-data .ring-header { opacity: .5; }
+.ring-row.no-data .ring-source { border-style: dashed; font-style: italic; }
+
 .slider-row { display: flex; align-items: center; gap: .4rem; padding-left: 1.3rem; }
 .slider-label { font-size: .7rem; color: var(--ink-light); width: 52px; flex-shrink: 0; }
 input[type=range] { -webkit-appearance: none; width: 100%; height: 3px; border-radius: 2px; background: var(--border); outline: none; cursor: pointer; }

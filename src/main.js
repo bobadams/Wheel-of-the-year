@@ -110,10 +110,18 @@ async function loadLocation({ key, name, lat, lon, skipNormals = false }) {
   const needVisibility = !skipNormals && !hasSeries(currentData.visibility);
   const needDewpoint   = !skipNormals && !hasSeries(currentData.dewpoint);
 
-  if (needEvi || needPm25 || needVisibility || needDewpoint) {
+  if (needClimate || needEvi || needPm25 || needVisibility || needDewpoint) {
     mergeCurrentData({
       meta: {
         ...currentData.meta,
+        // The rings the single ERA5 call supplies are marked pending too, and
+        // only where they are actually missing. Without this, a ring the last
+        // location happened to lack — snow, on the way from Oakland to
+        // Reykjavik — is shaded "no data" in the panel for as long as the call
+        // is in flight: a statement about this place made before it was asked.
+        ...Object.fromEntries((needClimate ? CLIMATE_NORMALS : [])
+          .filter(k => !hasSeries(currentData[k]))
+          .map(k => [k, { sourceInterval: 'daily', source: 'fetching…' }])),
         ...(needEvi        ? { evi:        { sourceInterval: 'pending', source: 'fetching…' } } : {}),
         ...(needPm25       ? { pm25:       { sourceInterval: 'hourly',  source: 'fetching…' } } : {}),
         ...(needVisibility ? { visibility: { sourceInterval: 'hourly',  source: 'fetching…' } } : {}),

@@ -2,6 +2,7 @@ import { RING_DEFS } from './data/ringDefs.js';
 import { PRESETS } from './data/presets.js';
 import { gaussianSmooth } from './utils/smooth.js';
 import { computeSeasons } from './data/seasons.js';
+import { hasSeries } from './data/locationCache.js';
 
 // Ring display order (innermost → outermost)
 export const ringOrder = ['temp', 'rain', 'daylight', 'evi', 'wind', 'dewpoint', 'pm25', 'visibility', 'snow', 'cloud', 'seasons'];
@@ -53,6 +54,23 @@ export function mergeCurrentData(patch) {
   seasons = computeSeasons(currentData);
 }
 export function setActivePreset(name) { activePreset = name; }
+
+/**
+ * Has this ring anything to draw at this location?
+ *
+ * Deliberately separate from `ringState[id].visible`. That field is the user's
+ * choice and is persisted, so recording an absent measurement there would read
+ * back as "the user switched this off" and keep the ring off at the next
+ * location, which may well have it. Emptiness belongs to the place, not to the
+ * person, so it is asked fresh each draw.
+ */
+export function ringHasData(id) {
+  const r = RING_DEFS.find(d => d.id === id);
+  // The seasons band carries no series of its own — what it has to draw is the
+  // seasons, and a place with no annual cycle legitimately has none.
+  if (r?.categorical) return seasons.seasons.length > 0;
+  return hasSeries(currentData[id]);
+}
 
 // Actuals overlay (past ~11 months of real observations)
 export let actuals = null;

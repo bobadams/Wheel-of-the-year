@@ -281,6 +281,34 @@ symbol on top of the other. `holidayLabel` has the same trap from below:
 half a label to the symbols, so a too-tight innermost level does not overlap —
 it just disappears, and `holidayLevels: 4` quietly becomes three.
 
+### A ring with no data is left out, not left blank
+
+`computeRingLayouts()` gives a ring a slot only when the user has it switched on
+**and** `ringHasData()` says this location has something to draw. The space is
+divided between the survivors, so an empty ring costs nothing.
+
+It used to lay out on `visible` alone while `drawRing()` quietly returned on
+empty data: the band was reserved, nothing was painted in it, and every other
+ring was made thinner to make room for the blank. Switching Humidity on for a
+place ERA5 has no dew point for therefore made the wheel *worse* with no visible
+cause — the ring asked for never appeared, and the ones already there shrank.
+
+Two things about it:
+
+- **Emptiness is never folded into `ringState[id].visible`.** That field is the
+  user's choice and is persisted (see "Persisted UI preferences"), so recording
+  an absent measurement there would read back as "the user switched this off"
+  and keep the ring off at the next location, which may well have the series.
+  It belongs to the place, not the person, so it is asked fresh on every draw.
+- **The panel has to say so.** Since the wheel now leaves the ring out
+  altogether, switching it on would otherwise appear to do nothing at all.
+  `refreshSourceBadges()` shades the row and turns its source badge into
+  "no data" — except while a stage is still in flight, which is why every
+  pending series is marked `source: 'fetching…'` in `loadLocation()`, the
+  rings from the one ERA5 call included. Without that a ring the *previous*
+  location lacked reads "no data" until the call returns: a statement about
+  this place made before anyone asked.
+
 ### Tracking has to be drawn, not spaced
 
 Letterspaced small caps are set with `drawTracked()` (straight) or
@@ -1117,6 +1145,7 @@ There is no test suite. The project has no test runner, no test files, and no CI
 | Add a new decoration | `draw/decorations.js`, then call it from `paintWheel()` in `draw/wheel.js` — place anything dated through `src/data/calendar.js` |
 | Change how dates map onto the wheel | `src/data/calendar.js` only; if stored arrays must move, bump `VERSION` and migrate in `server/climate-cache.mjs`, and rotate `src/data/presets.js` and `scripts/fixtures/season-climates.json` |
 | Move a ring or annotation band | `R` in `draw/theme.js` — check its neighbours in the same table |
+| Change when a ring is drawn at all | `ringHasData()` in `state.js`, `computeRingLayouts()` in `draw/layout.js`, and the badge in `refreshSourceBadges()` (`ui/controls.js`) |
 | Change the ring palette or ink | `draw/ringDefs.js` (rings) and `INK` in `draw/theme.js` (everything else) |
 | Change the poster layout, key, or stock sizes | `src/print/poster.js` (`paintPoster`, `keyBlocks`, `POSTER_SIZES`) |
 | Change what the centre cartouche shows | `drawCenter()` in `draw/decorations.js` and `yearSummary()` in `data/summary.js` |
