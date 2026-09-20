@@ -98,6 +98,31 @@ const MAX_TRANSITION_DAYS = 60;
 // nothing remarkable in its levels to be named for its direction of travel.
 const SHOULDER_TREND = 0.5;
 
+// An axis that is mostly a restatement of another must not also define a
+// season: the segmentation weights every axis equally, so feeding it the same
+// cycle twice counts that cycle double against every other axis, and two
+// correlated axes can buy a season between them that neither would buy alone.
+//
+// The pairs are DIRECTIONAL — the restating axis is demoted, the one it
+// restates keeps its place. Cloud cover is the case: where it rains it is
+// overcast, so in most climates the cloud curve is the rainfall curve drawn
+// again. Rain is the better axis of the two to keep, because it measures the
+// thing itself and its gate (Walsh & Lawler) measures concentration rather
+// than amplitude.
+const RESTATES = { cloud: ['rain', 'snow'] };
+
+// How closely an axis must track the one it might be restating, as |Pearson r|
+// between the level series the segmentation actually sees.
+//
+// Across the reference climates the split is wide and needs no fine tuning.
+// Where both cloud and a precipitation axis passed the gate, cloud either
+// tracks it at 0.76–0.99 (Mumbai 0.99, Oaxaca 0.96, Seoul 0.96, Oakland 0.95,
+// Miami 0.86, Cairo 0.83, Phoenix 0.76) or is plainly its own signal at
+// 0.22–0.42 — Nairobi, whose grey season is the cool dry mist rather than the
+// rains, and Timbuktu, whose clear season is harmattan haze. Nothing lands
+// near 0.6.
+const RESTATES_CORRELATION = 0.6;
+
 const mean = a => a.reduce((s, v) => s + v, 0) / a.length;
 const sd   = a => { const m = mean(a); return Math.sqrt(mean(a.map(v => (v - m) ** 2))); };
 const zscore = a => { const m = mean(a), s = sd(a) || 1; return a.map(v => (v - m) / s); };
@@ -230,6 +255,31 @@ function profile(ax) {
   const level = zscore(shaped);
   const rate = zscore(level.map((_, i) => level[(i + 7) % N] - level[(i - 7 + N) % N]));
   return { level, rate, raw: ax.smooth };
+}
+
+/**
+ * Which of `passing` restate another axis that also passed, as `{ id: otherId }`.
+ *
+ * Both series are already z-scored, so Pearson's r is just their mean product.
+ * The sign is discarded: a perfectly inverted copy carries exactly the same
+ * cycle, and would double-count it just as thoroughly.
+ *
+ * Only a pair that BOTH passed the gate can double-count. Where cloud passes
+ * and rain does not, the cloud cycle is the only one of the two the year
+ * actually has — demoting it there would throw the signal away rather than
+ * deduplicate it (Sydney, Tokyo and Manaus each have a cloud cycle with no
+ * rainfall cycle beside it).
+ */
+function restatedAxes(passing, profiles) {
+  const out = {};
+  for (const ax of passing) {
+    for (const otherId of RESTATES[ax.id] ?? []) {
+      if (!passing.some(o => o.id === otherId)) continue;
+      const r = mean(profiles[ax.id].level.map((v, i) => v * profiles[otherId].level[i]));
+      if (Math.abs(r) >= RESTATES_CORRELATION) { out[ax.id] = otherId; break; }
+    }
+  }
+  return out;
 }
 
 /** Within-segment sum of squares over bins [i, j) of every feature, from prefix sums. */
@@ -477,22 +527,37 @@ function quartetRanges(T) {
  *   seasons: {startDOY:number, endDOY:number, days:number, name:string, key:string,
  *             color:string, signature:Object, means:Object, trend:Object}[],
  *   axes: {id:string, value:number, min:number, unit:string, passed:boolean,
- *          nearMiss:boolean, series:number[]}[],
+ *          nearMiss:boolean, restates:string|null, series:number[]}[],
  *   basis: string[],  note: string|null,
  *   datesFrom: 'temperature'|'segmentation'|null,
  * }}
  *   `seasons` is empty when the location has no axis with a real annual cycle —
  *   which is a finding about the place, not a failure, and `note` says so.
  *   Each entry in `axes` carries the smoothed series its gate was measured on,
- *   so the seasons modal can show exactly what the calculation saw. `datesFrom`
- *   says whether the boundaries were read off temperature (the quartet) or
- *   found by segmenting every gated axis together.
+ *   so the seasons modal can show exactly what the calculation saw. `restates`
+ *   names the axis this one was found to be a copy of, if any: it passed the
+ *   gate and still names seasons, but was left out of `basis` so its cycle is
+ *   not counted twice. `basis` is what actually defined the seasons.
+ *   `datesFrom` says whether the boundaries were read off temperature (the
+ *   quartet) or found by segmenting every gated axis together.
  */
 export function computeSeasons(data) {
   const gated = gateAxes(data);
-  const axes = gated.filter(ax => ax.passed);
+  const passing = gated.filter(ax => ax.passed);
+
+  // Axes that just missed the gate get a profile too: they can help name a
+  // season, never define one.
+  const nameAxes = [...passing, ...gated.filter(ax => ax.nearMiss)];
+  const profiles = Object.fromEntries(nameAxes.map(ax => [ax.id, profile(ax)]));
+
+  // An axis that only restates another is named with, but does not define. It
+  // keeps its vocabulary — Oaxaca's rains really are grey — while the cycle
+  // underneath it is counted once rather than twice.
+  const restates = restatedAxes(passing, profiles);
+  const axes = passing.filter(ax => !restates[ax.id]);
+
   const report = gated.map(({ id, value, min, unit, passed, nearMiss, smooth }) =>
-    ({ id, value, min, unit, passed, nearMiss, series: smooth }));
+    ({ id, value, min, unit, passed, nearMiss, restates: restates[id] ?? null, series: smooth }));
   const basis = axes.map(ax => ax.id);
   const none = note => ({ seasons: [], axes: report, basis, note, datesFrom: null });
 
@@ -501,11 +566,6 @@ export function computeSeasons(data) {
       ? 'No axis of this location’s year varies enough to mark a season.'
       : 'Not enough data loaded yet to derive seasons.');
   }
-
-  // Axes that just missed the gate get a profile too: they can help name a
-  // season, never define one.
-  const nameAxes = [...axes, ...gated.filter(ax => ax.nearMiss)];
-  const profiles = Object.fromEntries(nameAxes.map(ax => [ax.id, profile(ax)]));
 
   // What the segmentation sees: each gated axis's level and rate, binned to weeks.
   const toWeeks = a => Array.from({ length: WEEKS }, (_, w) =>

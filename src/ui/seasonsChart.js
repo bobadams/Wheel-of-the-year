@@ -69,7 +69,13 @@ function shownAxes() {
     .filter(a => (!found || a.passed || a.nearMiss) && !isFlat(a))
     .map(a => ({
       ...a,
-      role: a.passed ? 'defines seasons' : found ? 'names seasons only' : 'too flat to use',
+      // An axis that restates another passed its gate but was kept out of the
+      // segmentation, so it names seasons without placing them — the same
+      // standing as a near miss, reached the other way round.
+      defines: a.passed && !a.restates,
+      role: a.restates ? `tracks ${label(a.restates).toLowerCase()}, names seasons only`
+        : a.passed ? 'defines seasons'
+        : found ? 'names seasons only' : 'too flat to use',
     }));
 }
 
@@ -137,8 +143,8 @@ function drawSeasonsChart(canvasEl, shown) {
 
     ctx.save();
     ctx.strokeStyle = color; ctx.lineWidth = 1.7; ctx.lineJoin = 'round';
-    ctx.globalAlpha = a.passed ? 0.9 : 0.55;
-    if (!a.passed) ctx.setLineDash([5, 3]);
+    ctx.globalAlpha = a.defines ? 0.9 : 0.55;
+    if (!a.defines) ctx.setLineDash([5, 3]);
     ctx.beginPath();
     series.forEach((v, d) => (d ? ctx.lineTo(axis.x(d), toY(v)) : ctx.moveTo(axis.x(d), toY(v))));
     ctx.stroke();
@@ -207,7 +213,7 @@ export function showSeasonsChart() {
   const method = seasons.datesFrom === 'temperature'
     ? `This year passes the four-season test, so Winter, Spring, Summer and Autumn take their dates from temperature alone: winter is the unbroken run of days within ${Math.round(QUARTET_EXTREME * 1000) / 10}% of the annual range of the coldest day, summer the same around the warmest (the dashed lines on the temperature panel), and spring and autumn fill the gaps between.`
     : seasons.datesFrom === 'segmentation'
-      ? 'The season changes are where the year divides most cleanly across every dataset that defines seasons, taken together. Each season is then named for how it departs from the year’s average; a dataset that names seasons only came close to its threshold, so it may describe a season but not place one.'
+      ? 'The season changes are where the year divides most cleanly across every dataset that defines seasons, taken together. Each season is then named for how it departs from the year’s average; a dataset that names seasons only may describe a season but not place one — either because it came close to its threshold without passing, or because it turned out to track another dataset here, and the same cycle must not be counted twice.'
       : (seasons.note ?? 'No seasons derived.');
 
   const unused = found ? seasons.axes.filter(a => !a.passed && !a.nearMiss && !isFlat(a)) : [];

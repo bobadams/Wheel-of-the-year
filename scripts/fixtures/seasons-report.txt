@@ -1,9 +1,9 @@
 Oakland (preset)
-  gate: temp 22.2°F ✓ · rain 0.83 ✓ · evi 0.20 ✓
-  Wet green season         Feb 22 – Apr 25   63 days
-  Dry green season         Apr 26 – Aug 2    99 days
-  Warm dry season          Aug 3 – Nov 1     91 days
-  Cool bare season         Nov 2 – Feb 21   112 days
+  gate: temp 22.2°F ✓ · rain 0.83 ✓ · evi 0.20 ✓ · dewpoint 13.6°F ✓
+  Green season             Mar 15 – Jun 6    84 days
+  Warm dry season          Jun 7 – Sep 27   113 days
+  Bare season              Sep 28 – Nov 22   56 days
+  Cool wet season          Nov 23 – Mar 14  112 days
 
 Boulder
   gate: temp 45.3°F ✓ · rain 0.38 ✗ · snow 5.3 in ✓ · cloud 17% ✗
@@ -57,15 +57,15 @@ Manaus
 
 Miami
   gate: temp 12.2°F ✓ · rain 0.45 ✓ · dewpoint 16.0°F ✓ · snow 0.0 in ✗ · cloud 23% ✓
-  Muggy wet season         May 17 – Oct 25  162 days
-  Dry season               Oct 26 – May 16  203 days
+  Muggy wet season         May 10 – Oct 25  169 days
+  Dry season               Oct 26 – May 9   196 days
 
 Mumbai
   gate: temp 9.1°F ✓ · rain 1.23 ✓ · dewpoint 17.0°F ✓ · snow 0.0 in ✗ · cloud 79% ✓
-  Hot season               Mar 22 – Jun 6    77 days
-  Wet grey season          Jun 7 – Sep 20   106 days
-  Muggy season             Sep 21 – Nov 1    42 days
-  Dry clear season         Nov 2 – Mar 21   140 days
+  Hot season               Mar 15 – Jun 6    84 days
+  Wet grey season          Jun 7 – Sep 27   113 days
+  Hot season               Sep 28 – Nov 22   56 days
+  Dry clear season         Nov 23 – Mar 14  112 days
 
 Nairobi
   gate: temp 9.2°F ✓ · rain 0.48 ✓ · dewpoint 7.1°F ✗ · snow 0.0 in ✗ · cloud 26% ✓
@@ -77,10 +77,10 @@ Nairobi
 
 Oakland (live)
   gate: temp 22.4°F ✓ · rain 0.84 ✓ · evi 0.20 ✓ · dewpoint 13.6°F ✓ · snow 0.0 in ✗ · cloud 28% ✓
-  Green season             Mar 22 – Jun 6    77 days
+  Green season             Mar 15 – Jun 6    84 days
   Warm dry season          Jun 7 – Sep 27   113 days
-  Bare season              Sep 28 – Nov 15   49 days
-  Cool wet season          Nov 16 – Mar 21  126 days
+  Bare season              Sep 28 – Nov 22   56 days
+  Cool wet season          Nov 23 – Mar 14  112 days
 
 Phoenix
   gate: temp 41.6°F ✓ · rain 0.45 ✓ · dewpoint 28.8°F ✓ · snow 0.0 in ✗ · cloud 26% ✓

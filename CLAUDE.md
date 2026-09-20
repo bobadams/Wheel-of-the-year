@@ -391,6 +391,32 @@ The things in there that are load-bearing and easy to undo:
 - **An axis that just misses its gate can name a season, never define one.** At
   `NEAR_MISS` (75 %) of its threshold it joins the namer's vocabulary, so a place
   whose rain index falls just short still has its wet and dry seasons called that.
+- **An axis that only restates another may also name, never define.** The
+  segmentation weights every axis equally, so handing it the same cycle twice
+  counts that cycle double against every other axis, and two correlated axes can
+  buy a season between them that neither would buy alone. Cloud cover is the
+  case — where it rains it is overcast — so `RESTATES` demotes `cloud` when it
+  correlates with `rain` or `snow` above `RESTATES_CORRELATION`. Three things
+  about it:
+  - **The pair is directional, and rain is the one kept.** Rain measures the
+    thing itself, and its gate (Walsh & Lawler) measures concentration rather
+    than amplitude.
+  - **Both must have passed the gate.** Where cloud passes and rain does not,
+    the cloud cycle is the only one of the two the year *has*, and demoting it
+    would throw the signal away rather than deduplicate it. Manaus is the proof:
+    rainforest rainfall is too evenly spread to pass, and `cloud` is its
+    **only** defining axis — demote it there and the place comes back with no
+    seasons at all.
+  - **The threshold needs no fine tuning.** Where both passed, cloud either
+    tracks precipitation at 0.76–0.99 (Mumbai 0.99, Oaxaca 0.96, Oakland 0.95)
+    or is plainly its own signal at 0.22–0.42 — Nairobi, whose grey season is
+    the cool dry mist rather than the rains, and Timbuktu, whose clear season is
+    harmattan haze. Nothing lands near 0.6.
+
+  It still names: Oaxaca's rains are a "Wet grey season" as before. Only
+  `basis` — and so the legend tooltip, the poster key's provenance note, and
+  which curves the seasons modal draws solid — is narrowed to what genuinely
+  defined the seasons.
 - **A shoulder is named for its direction of travel.** An arc with nothing
   remarkable in its levels, where temperature is clearly moving, is a "Warming
   season" or "Cooling season" — which keeps a mild spring and a mild autumn from
@@ -452,8 +478,9 @@ measured — `seasons.axes[].series`, the smoothed series each gate was tested o
 so the chart cannot disagree with the band. `seasons.datesFrom` says how the
 dates were found: `'temperature'` (the quartet — the temperature panel draws the
 two `QUARTET_EXTREME` thresholds the dates are read off) or `'segmentation'`.
-With seasons found it shows the axes that defined them and any near-miss axis
-that only named them; with none, every axis the gate looked at, each labelled
+With seasons found it shows the axes that defined them and any axis that only
+named them — a near miss, or one demoted for restating another — drawn dashed
+and labelled with the part it played; with none, every axis the gate looked at, each labelled
 with what it measured against its threshold. A series that never changes (snow
 in the tropics) is listed below the chart instead of given an empty panel.
 
@@ -1081,7 +1108,7 @@ There is no test suite. The project has no test runner, no test files, and no CI
 | Task | Files to touch |
 |------|---------------|
 | Add a new data ring | `ringDefs.js`, `controls.js` (legend), `fetch/climate.js` or new fetch module, `state.js` |
-| Change how seasons are found, counted or named | `src/data/seasons.js` (`SEASON_AXES` gates and vocabulary, `MIN_GAIN`, `RATE_WEIGHT`, `MERGE_DISTANCE`, `MAX_TRANSITION_DAYS`, `NEAR_MISS`, `QUARTET_*`, `nameFromSignature`) — then `npm run seasons-report` |
+| Change how seasons are found, counted or named | `src/data/seasons.js` (`SEASON_AXES` gates and vocabulary, `MIN_GAIN`, `RATE_WEIGHT`, `MERGE_DISTANCE`, `MAX_TRANSITION_DAYS`, `NEAR_MISS`, `RESTATES`, `RESTATES_CORRELATION`, `QUARTET_*`, `nameFromSignature`) — then `npm run seasons-report` |
 | Change how the seasons band looks | `src/draw/seasons.js` |
 | Change the seasons modal | `src/ui/seasonsChart.js`; what it plots comes from `seasons.axes[].series` and `datesFrom` in `computeSeasons` |
 | Add a chart modal | `openChartModal` in `src/ui/ringChart.js` for the shell, `src/ui/yearAxis.js` for the solstice-to-solstice axis |
