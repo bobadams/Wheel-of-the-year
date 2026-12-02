@@ -269,7 +269,7 @@ const batchId = (startKey, endKey) => `${startKey}_${endKey}`;
  * caller uses it to decide whether the curve is worth storing as a normal.
  */
 export async function fetchModisEVI(lat, lon, onProgress, opts = {}) {
-  const { have = null, doneKeys = [], sample = null, onSample = null, onBatch = null } = opts;
+  const { have = null, doneKeys = [], sample = null, onSample = null, onBatch = null, stop = null } = opts;
 
   // 10-year baseline (2013–2022) at full 16-day composite cadence.
   // Each year produces 3 API calls (batches of 10 DOYs); 10 years = 30 calls total.
@@ -310,6 +310,11 @@ export async function fetchModisEVI(lat, lon, onProgress, opts = {}) {
 
   const active = new Set();
   for (const { startKey, endKey, id } of tasks) {
+    // The caller may have moved on — this runs unawaited, in the background.
+    // Stopping between batches costs nothing: every batch that finished is
+    // already banked through `onBatch`, and `complete` stays false, so the
+    // partial year is never stored as a normal and the next visit resumes.
+    if (stop?.()) break;
     const p = fetchModisBatch(sampLat, sampLon, startKey, endKey).then(r => {
       active.delete(p);
       onProgress(Math.round(++done / total * 100));

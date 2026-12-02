@@ -132,6 +132,42 @@ async function loadLocation({ key, name, lat, lon, skipNormals = false }) {
     draw();
   }
 
+  // ── Recent observations — every actuals series, and all of them before MODIS
+  // These are a handful of quick requests, while the vegetation stage at the
+  // foot of this function is ~30 subset calls over a couple of minutes. Started
+  // here, the observed-year line reaches the wheel almost at once, and a visit
+  // closed during MODIS has still banked every observation it came for.
+  // Each one is a top-up rather than a refetch: the store is date-keyed, so
+  // only the days past its newest entry are asked for.
+  setStatus('loading', `${name} — fetching recent observations…`);
+  const observations = (async () => {
+    try {
+      const w = await fetchActuals(lat, lon, actualsSince(store, WEATHER_ACTUALS));
+      if (stale()) return;
+      const patch = {};
+      WEATHER_ACTUALS.forEach(id => {
+        if (mergeActuals(store, id, w[id])) patch[id] = entriesToDates(w[id]);
+      });
+      paintActuals();
+      if (Object.keys(patch).length) record({ actuals: patch });
+    } catch (e) {
+      // Observations never block the drawing — but a silent swallow is why a
+      // missing line and a failed call used to look the same.
+      console.warn(`Weather actuals failed for ${name}:`, e);
+    }
+
+    for (const [id, fetchFn] of [['pm25', fetchActualsPm25], ['visibility', fetchActualsVisibility], ['dewpoint', fetchActualsDewpoint]]) {
+      if (stale()) return;
+      try {
+        const recent = await fetchFn(lat, lon, newestDate(store[id]));
+        if (!stale() && mergeActuals(store, id, recent)) {
+          paintActuals();
+          record({ actuals: { [id]: entriesToDates(recent) } });
+        }
+      } catch (e) { console.warn(`${id} actuals failed for ${name}:`, e); }
+    }
+  })();
+
   // ── Climate normals (ERA5 1991–2020) — a fixed window, so fetched at most once
   if (needClimate) {
     setStatus('loading', `${name} — fetching climate normals…`);
@@ -157,89 +193,11 @@ async function loadLocation({ key, name, lat, lon, skipNormals = false }) {
     record({ normals: normalsFromData(currentData, [...CLIMATE_NORMALS, 'windDir', 'resolution']) });
   }
 
-  // ── Recent weather actuals — only the days past what is already stored ────
-  setStatus('loading', `${name} — fetching recent observations…`);
-  const weatherActuals = fetchActuals(lat, lon, actualsSince(store, WEATHER_ACTUALS))
-    .then(w => {
-      if (stale()) return;
-      const patch = {};
-      WEATHER_ACTUALS.forEach(id => {
-        if (mergeActuals(store, id, w[id])) patch[id] = entriesToDates(w[id]);
-      });
-      paintActuals();
-      if (Object.keys(patch).length) record({ actuals: patch });
-    })
-    .catch(() => {});
-
-  // ── EVI normals (MODIS 2013–2022) — the slow one; draw as soon as it lands ─
-  if (needEvi) {
-    setStatus('loading', `${name} — fetching MODIS vegetation history (slowest step)…`);
-    setEviProgress(true, 0, 'Fetching MODIS satellite data…');
-    let evi = null, sampLat = lat, sampLon = lon, sampMapUrl = null, peakKey = null, troughKey = null;
-    let complete = false;
-    // Resume rather than restart: this fetch is ~30 MODIS calls, and a visit
-    // closed partway through has already banked the batches it finished.
-    const progress = eviProgressRecorder(record);
-    try {
-      ({ evi, sampLat, sampLon, sampMapUrl, peakKey, troughKey, complete } =
-        await fetchModisEVI(lat, lon, pct => setEviProgress(true, pct, `MODIS EVI: ${pct}%…`), {
-          have:     cached?.baseline?.evi,
-          doneKeys: cached?.baseline?.eviDoneKeys ?? [],
-          // The pixel a previous visit picked. Reusing it skips the search and
-          // keeps every stored composite comparable with the new ones.
-          sample: {
-            lat: cached?.normals?.eviSampLat, lon: cached?.normals?.eviSampLon,
-            peakKey: cached?.normals?.eviPeakKey, troughKey: cached?.normals?.eviTroughKey,
-          },
-          // Record the chosen pixel up front, so an interrupted visit doesn't
-          // leave the next one with composites it can't attribute to a pixel.
-          onSample: s => record({
-            normals: {
-              eviSampLat: s.sampLat, eviSampLon: s.sampLon,
-              ...(s.peakKey   ? { eviPeakKey:   s.peakKey }   : {}),
-              ...(s.troughKey ? { eviTroughKey: s.troughKey } : {}),
-            },
-          }),
-          onBatch: progress.onBatch,
-        }));
-    } catch {
-      evi = eviProxyFallback(currentData.temp, currentData.rain);
-    }
-    progress.flush();
-    setEviProgress(false);
-    if (stale()) return;
-    const real = !!sampMapUrl; // only a genuine MODIS result carries a sample point
-    mergeCurrentData({
-      evi,
-      eviSampLat: sampLat, eviSampLon: sampLon, eviSampMapUrl: sampMapUrl,
-      eviPeakKey: peakKey, eviTroughKey: troughKey,
-      eviSource: real ? 'MODIS EVI 2013–2022' : 'proxy',
-      meta: {
-        ...currentData.meta,
-        evi: real
-          ? { sourceInterval: '16-day', source: 'MODIS MOD13Q1 EVI 2013–2022' }
-          : { sourceInterval: 'proxy',  source: 'ERA5-derived proxy' },
-      },
-    });
-    refreshSourceBadges();
-    draw();
-    // Two things are deliberately not recorded as a normal:
-    //   · the proxy — a stand-in for a failed fetch, not data. Leaving it out is
-    //     what lets the next visit try MODIS again.
-    //   · a curve built from an incomplete baseline — the raw composites are
-    //     already banked, so the next visit fetches only the missing batches and
-    //     stores the finished curve then. Storing it now would freeze a partial
-    //     year in place, since nothing refetches a normal once it exists.
-    if (real && complete) {
-      record({ normals: normalsFromData(currentData, ['evi', 'eviSampLat', 'eviSampLon', 'eviSampMapUrl', 'eviPeakKey', 'eviTroughKey', 'eviSource']) });
-    }
-  }
-
   // ── PM2.5 normals (CAMS 2014–2023) ────────────────────────────────────────
   if (needPm25) {
     setStatus('loading', `${name} — fetching PM2.5 air quality normals…`);
     let pm25 = null;
-    try { pm25 = await fetchPm25(lat, lon); } catch { /* optional */ }
+    try { pm25 = await fetchPm25(lat, lon); } catch (e) { console.warn(`PM2.5 normals failed for ${name}:`, e); }
     // A location the upstream has no data for comes back as a series of nulls
     // rather than an error; treat that as unavailable instead of an empty ring.
     if (!hasSeries(pm25)) pm25 = null;
@@ -257,7 +215,7 @@ async function loadLocation({ key, name, lat, lon, skipNormals = false }) {
   if (needVisibility) {
     setStatus('loading', `${name} — fetching visibility normals…`);
     let visibility = null;
-    try { visibility = await fetchVisibility(lat, lon); } catch { /* optional */ }
+    try { visibility = await fetchVisibility(lat, lon); } catch (e) { console.warn(`Visibility normals failed for ${name}:`, e); }
     if (!hasSeries(visibility)) visibility = null;
     if (stale()) return;
     mergeCurrentData({
@@ -276,7 +234,7 @@ async function loadLocation({ key, name, lat, lon, skipNormals = false }) {
   if (needDewpoint) {
     setStatus('loading', `${name} — fetching humidity normals…`);
     let dewpoint = null;
-    try { dewpoint = await fetchDewpoint(lat, lon); } catch { /* optional */ }
+    try { dewpoint = await fetchDewpoint(lat, lon); } catch (e) { console.warn(`Dew point normals failed for ${name}:`, e); }
     if (!hasSeries(dewpoint)) dewpoint = null;
     if (stale()) return;
     mergeCurrentData({
@@ -288,37 +246,124 @@ async function loadLocation({ key, name, lat, lon, skipNormals = false }) {
     if (dewpoint) record({ normals: normalsFromData(currentData, ['dewpoint']) });
   }
 
-  await weatherActuals;
+  // Everything but MODIS is now in: the cheap normals above, and every
+  // observation series with them.
+  await observations;
   if (stale()) return;
   setStatus('ok', `${name} — loaded.`);
 
-  // ── The remaining actuals series, each topped up from its own newest date ──
-  const eviSince = newestDate(store.evi);
-  if (daysSince(eviSince) >= EVI_COMPOSITE_DAYS) {
-    try {
-      const recent = await fetchRecentEVI(
-        currentData.eviSampLat ?? lat,
-        currentData.eviSampLon ?? lon,
-        eviSince,
-      );
-      if (!stale() && mergeActuals(store, 'evi', recent)) {
-        paintActuals();
-        record({ actuals: { evi: entriesToDates(recent) } });
+  // ── MODIS, in the background ──────────────────────────────────────────────
+  // Vegetation is by far the slowest thing the app asks for — ~30 subset calls
+  // over a couple of minutes for a location the cache has never seen — so it is
+  // deliberately not awaited. `loadLocation` resolves without it: the spinner
+  // stops, the city box unlocks, the status already reads "loaded", and the ring
+  // appears when the composites land, with the progress bar the only sign that
+  // anything is still working.
+  //
+  // Two things follow from nobody awaiting it:
+  //   · It carries its own catch. `fetchCity` and `loadPreset` only ever see the
+  //     promise this function returns, so a throw in here would be an unhandled
+  //     rejection instead of a message on screen.
+  //   · It has to stop when the user moves on. The `stale()` checks already keep
+  //     it from drawing or recording someone else's city, but a task nobody is
+  //     waiting for also has to stop *asking* — hence `stop`, which leaves the
+  //     batches it did finish banked for the next visit, and the guard on the
+  //     progress bar, which now belongs to whatever is loading instead.
+  (async () => {
+    // EVI normals (MODIS 2013–2022) — draw them the moment they land.
+    if (needEvi) {
+      setStatus('loading', `${name} — fetching MODIS vegetation history (slowest step)…`);
+      setEviProgress(true, 0, 'Fetching MODIS satellite data…');
+      let evi = null, sampLat = lat, sampLon = lon, sampMapUrl = null, peakKey = null, troughKey = null;
+      let complete = false;
+      // Resume rather than restart: this fetch is ~30 MODIS calls, and a visit
+      // closed partway through has already banked the batches it finished.
+      const progress = eviProgressRecorder(record);
+      try {
+        ({ evi, sampLat, sampLon, sampMapUrl, peakKey, troughKey, complete } =
+          await fetchModisEVI(lat, lon, pct => { if (!stale()) setEviProgress(true, pct, `MODIS EVI: ${pct}%…`); }, {
+            // Stop asking once this load is stale. Nothing awaits this task,
+            // so without it a city switch leaves ~30 calls running for a place
+            // that is no longer on screen.
+            stop: stale,
+            have:     cached?.baseline?.evi,
+            doneKeys: cached?.baseline?.eviDoneKeys ?? [],
+            // The pixel a previous visit picked. Reusing it skips the search and
+            // keeps every stored composite comparable with the new ones.
+            sample: {
+              lat: cached?.normals?.eviSampLat, lon: cached?.normals?.eviSampLon,
+              peakKey: cached?.normals?.eviPeakKey, troughKey: cached?.normals?.eviTroughKey,
+            },
+            // Record the chosen pixel up front, so an interrupted visit doesn't
+            // leave the next one with composites it can't attribute to a pixel.
+            onSample: s => record({
+              normals: {
+                eviSampLat: s.sampLat, eviSampLon: s.sampLon,
+                ...(s.peakKey   ? { eviPeakKey:   s.peakKey }   : {}),
+                ...(s.troughKey ? { eviTroughKey: s.troughKey } : {}),
+              },
+            }),
+            onBatch: progress.onBatch,
+          }));
+      } catch {
+        evi = eviProxyFallback(currentData.temp, currentData.rain);
       }
-    } catch { /* EVI actuals optional */ }
-  }
-
-  for (const [id, fetchFn] of [['pm25', fetchActualsPm25], ['visibility', fetchActualsVisibility], ['dewpoint', fetchActualsDewpoint]]) {
-    try {
-      const recent = await fetchFn(lat, lon, newestDate(store[id]));
-      if (!stale() && mergeActuals(store, id, recent)) {
-        paintActuals();
-        record({ actuals: { [id]: entriesToDates(recent) } });
+      progress.flush();
+      // The bar is shared, and a stale task no longer owns it: the load the user
+      // moved on to has already put its own 0% up there, so hiding it here would
+      // blank out somebody else's progress.
+      if (stale()) return;
+      setEviProgress(false);
+      const real = !!sampMapUrl; // only a genuine MODIS result carries a sample point
+      mergeCurrentData({
+        evi,
+        eviSampLat: sampLat, eviSampLon: sampLon, eviSampMapUrl: sampMapUrl,
+        eviPeakKey: peakKey, eviTroughKey: troughKey,
+        eviSource: real ? 'MODIS EVI 2013–2022' : 'proxy',
+        meta: {
+          ...currentData.meta,
+          evi: real
+            ? { sourceInterval: '16-day', source: 'MODIS MOD13Q1 EVI 2013–2022' }
+            : { sourceInterval: 'proxy',  source: 'ERA5-derived proxy' },
+        },
+      });
+      refreshSourceBadges();
+      draw();
+      // Two things are deliberately not recorded as a normal:
+      //   · the proxy — a stand-in for a failed fetch, not data. Leaving it out is
+      //     what lets the next visit try MODIS again.
+      //   · a curve built from an incomplete baseline — the raw composites are
+      //     already banked, so the next visit fetches only the missing batches and
+      //     stores the finished curve then. Storing it now would freeze a partial
+      //     year in place, since nothing refetches a normal once it exists.
+      if (real && complete) {
+        record({ normals: normalsFromData(currentData, ['evi', 'eviSampLat', 'eviSampLon', 'eviSampMapUrl', 'eviPeakKey', 'eviTroughKey', 'eviSource']) });
       }
-    } catch { /* optional */ }
-  }
+    }
 
-  if (!stale()) setStatus('ok', `${name} — all data loaded.`);
+    // Recent composites, read from the same 250 m pixel as the baseline — which
+    // is why they come after it rather than with the other actuals.
+    const eviSince = newestDate(store.evi);
+    if (daysSince(eviSince) >= EVI_COMPOSITE_DAYS) {
+      try {
+        const recent = await fetchRecentEVI(
+          currentData.eviSampLat ?? lat,
+          currentData.eviSampLon ?? lon,
+          eviSince,
+        );
+        if (!stale() && mergeActuals(store, 'evi', recent)) {
+          paintActuals();
+          record({ actuals: { evi: entriesToDates(recent) } });
+        }
+      } catch { /* EVI actuals optional */ }
+    }
+
+    if (!stale()) setStatus('ok', `${name} — all data loaded.`);
+  })().catch(e => {
+    if (stale()) return;                 // the bar and the status line are someone else's now
+    setEviProgress(false);
+    setStatus('error', `${name} — vegetation history failed: ${e.message}`);
+  });
 }
 
 // ─── Live fetch ──────────────────────────────────────────────────────────────

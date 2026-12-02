@@ -1058,6 +1058,35 @@ record. Deploy the two in either order — the worst case in between is a cache
 miss, never a record that is silently eleven days out. `DOY_ZERO` is defined in
 both `server/climate-cache.mjs` and `src/data/locationCache.js`; keep them equal.
 
+**Every observation first, MODIS in the background.** `loadLocation()` opens the
+trailing-year actuals request before any other fetch and awaits it — with the
+three optional actuals series behind it — alongside the cheap normals. The
+vegetation stage then runs **unawaited**: `loadLocation` resolves without it, so
+the spinner stops, the city box unlocks and the status already reads "loaded"
+while the ~30 MODIS subset calls carry on, with the progress bar the only sign
+that anything is still working. That is the fix for the symptom this ordering
+exists for — watching the MODIS bar fill while the rainfall line, one quick call
+away, had not appeared. Three things about it are load-bearing:
+
+- **The task carries its own `catch`.** `fetchCity` and `loadPreset` only ever
+  see the promise `loadLocation` returns, so a throw inside the background task
+  would be an unhandled rejection rather than a message on screen.
+- **It stops asking when the user moves on.** The `stale()` checks already kept
+  it from drawing or recording someone else's city, but nothing awaits it any
+  more, so it also has to stop *fetching*: `fetchModisEVI` takes a `stop`
+  predicate and breaks between batches. The batches it finished are already
+  banked through `onBatch`, `complete` stays false, so no partial year is stored
+  as a normal, and the next visit resumes from them.
+- **A stale task must not touch the shared progress bar or status line.** The
+  load the user switched to has already put its own 0% up there, so hiding the
+  bar on the way out blanked out somebody else's progress. The teardown and the
+  catch both check `stale()` before writing to either.
+
+The recent EVI composites stay inside that same task, after the baseline,
+because they have to be read from the 250 m pixel the baseline chose. A stage
+added to the load goes **before** the background task if it is cheap and inside
+it if it talks to MODIS.
+
 **Repairing interrupted visits.** Presence is tested field by field against
 `currentData`, and each stage POSTs its own patch the moment it lands, rather
 than one write at the end. So a visit abandoned mid-EVI still leaves its normals
@@ -1229,7 +1258,7 @@ There is no test suite. The project has no test runner, no test files, and no CI
 | Change what gets cached per location | `src/data/locationCache.js` (`NORMAL_SERIES`, `ACTUAL_SERIES`) **and** `server/climate-cache.mjs` (the same two lists, plus `BASELINE_SERIES` / `BASELINE_KEYLISTS`) |
 | Change how often EVI progress is checkpointed | `EVI_FLUSH_EVERY` in `src/data/locationCache.js` |
 | Change the cache top-up / retention windows | `src/fetch/actuals.js` (`WINDOW_DAYS`, `OVERLAP_DAYS`), `server/climate-cache.mjs` (`RETAIN_DAYS`), `locationCache.js` (`DISPLAY_DAYS`) |
-| Add a stage to the location load | `loadLocation()` in `src/main.js` — paint it, then `record()` its own patch |
+| Add a stage to the location load | `loadLocation()` in `src/main.js` — paint it, then `record()` its own patch; cheap stages before `await observations`, anything slow inside the background MODIS task |
 | Change what UI state persists across visits | `RING_FIELDS` in `src/data/prefs.js`, and the matching default in `defaultRingState()` / `DISPLAY_DEFAULTS` (`src/state.js`) |
 | Add a control that must persist | call `savePrefs()` from its handler in `src/ui/controls.js` |
 | Change how the rain year's start is chosen | `seasonStart()` in `src/data/cumulative.js` |
