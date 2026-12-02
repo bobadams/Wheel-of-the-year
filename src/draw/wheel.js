@@ -10,6 +10,7 @@ import { drawMinMaxMarkers } from './labels.js';
 import { drawWindBarbs } from './windBarbs.js';
 import { drawActualsLine, drawTodayDot } from './actuals.js';
 import { INK } from './theme.js';
+import { cumulativeFor } from '../data/cumulative.js';
 
 const ACTUALS_RINGS = ['temp', 'rain', 'evi', 'wind', 'pm25', 'visibility', 'snow', 'cloud', 'dewpoint'];
 
@@ -41,15 +42,27 @@ export function paintWheel(opts = {}) {
       drawSeasonBand(seasons.seasons, ...seasonSlot);
       return;
     }
-    const ringData = s.smooth && smoothedData[id] ? smoothedData[id] : currentData[id];
+    // In cumulative mode the ring is a running total since the season start, so
+    // it stands in for both the display series and the raw one `blankZero`
+    // tests — the blank then falls on the days before the season's first rain
+    // rather than on every dry day of the year.
+    const cum = cumulativeFor(id);
+    const ringData = cum ? cum.normals
+      : s.smooth && smoothedData[id] ? smoothedData[id] : currentData[id];
     const { lo, hi } = normBounds[id];
-    drawRing(ringData, lo, hi, innerFrac * canvas.W, thickFrac * canvas.W, s.color, s.opacity, r.blankZero, currentData[id]);
+    drawRing(ringData, lo, hi, innerFrac * canvas.W, thickFrac * canvas.W, s.color, s.opacity, r.blankZero, cum ? cum.normals : currentData[id]);
   });
 
   if (actuals && displayState.actuals) {
     ACTUALS_RINGS.forEach(id => {
       const r = RING_DEFS.find(r => r.id === id);
-      if (r && actuals[id] && layouts[id]) drawActualsLine(r, actuals[id], layouts[id], normBounds);
+      if (!r || !actuals[id] || !layouts[id]) return;
+      // Cumulative actuals run season start → today and are handed over in that
+      // order; the gap between this line and the ring's edge is the season's
+      // surplus or deficit against normal.
+      const cum = cumulativeFor(id);
+      const entries = cum ? cum.entries : actuals[id];
+      if (entries?.length) drawActualsLine(r, entries, layouts[id], normBounds, { ordered: !!cum });
     });
     drawTodayDot(layouts, normBounds);
   }

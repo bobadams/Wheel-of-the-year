@@ -17,6 +17,7 @@
 import { RING_DEFS, RING_LABELS } from '../data/ringDefs.js';
 import { canvas, ringOrder, ringState, displayState, currentData, actuals, seasons } from '../state.js';
 import { computeNormBounds } from '../draw/normalize.js';
+import { cumulativeFor } from '../data/cumulative.js';
 import { paintWheel, paintPaper } from '../draw/wheel.js';
 import { INK, hairline, drawTracked } from '../draw/theme.js';
 import { TRAD_COLORS, TRAD_LABELS, drawSymbol } from '../draw/holidays.js';
@@ -118,6 +119,13 @@ function ringRange(id, bounds) {
   const b = bounds[id] ?? { lo: def.normLo, hi: def.normHi };
   const fmt = RING_LABELS[id]?.fmt ?? (v => `${v}`);
   const mode = ringState[id]?.normMode ?? def.defaultNormMode;
+
+  // A cumulative ring is not showing days at all: it climbs from zero to the
+  // season's total, so the day-by-day high and low below would describe a
+  // different drawing than the one on the sheet.
+  const cum = cumulativeFor(id);
+  if (cum) return `${fmt(cum.total)} total since ${cum.startLabel}`;
+
   if (mode !== 'minmax') return `scale ${fmt(b.lo)} – ${fmt(b.hi)}`;
 
   // A minmax ring reports the year itself, so it is read off the series rather

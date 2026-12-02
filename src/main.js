@@ -394,7 +394,7 @@ function copyLink() {
     order: [...ringOrder],
     rings: Object.fromEntries(ringOrder.map(id => {
       const s = ringState[id];
-      return [id, { v: s.visible ? 1 : 0, c: s.color, t: s.thickness, s: s.smooth ? 1 : 0, n: s.normMode }];
+      return [id, { v: s.visible ? 1 : 0, c: s.color, t: s.thickness, s: s.smooth ? 1 : 0, n: s.normMode, m: s.cumulative ? 1 : 0 }];
     })),
     disp: {
       moon:          displayState.moon          ? 1 : 0,
@@ -434,6 +434,7 @@ function applyUrlParams() {
       if (r.t !== undefined) ringState[id].thickness  = r.t;
       if (r.s !== undefined) ringState[id].smooth     = !!r.s;
       if (r.n !== undefined) ringState[id].normMode   = r.n;
+      if (r.m !== undefined) ringState[id].cumulative = !!r.m;
     });
   }
 

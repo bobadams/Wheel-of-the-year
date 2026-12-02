@@ -1,6 +1,7 @@
 import { RING_DEFS } from '../data/ringDefs.js';
 import { catmullRomPath } from '../draw/canvas.js';
 import { yearAxis, closeYear, drawMonthAxis } from './yearAxis.js';
+import { cumulativeFor } from '../data/cumulative.js';
 import {
   canvas, ringState, smoothedData, currentData,
   actuals, displayState, todayDOY,
@@ -37,7 +38,13 @@ export function injectChartStyles() {
   document.head.appendChild(s);
 }
 
-function drawLineChart(canvasEl, ringDef, normalsData, color, actualsEntries) {
+/**
+ * @param {?number} opts.resetDOY the day a cumulative series starts over. The
+ *   axis is the year, so a running total that begins in, say, August drops back
+ *   to zero partway across — the line is broken there rather than drawn as a
+ *   vertical fall through the whole plot.
+ */
+function drawLineChart(canvasEl, ringDef, normalsData, color, actualsEntries, { resetDOY = null } = {}) {
   const ctx = canvasEl.getContext('2d');
   const pw = CHART_W - PAD.l - PAD.r;
   const ph = CHART_H - PAD.t - PAD.b;
@@ -119,7 +126,10 @@ function drawLineChart(canvasEl, ringDef, normalsData, color, actualsEntries) {
   ctx.fillStyle = color;
   ctx.beginPath();
   ctx.moveTo(toX(0), toY(lo));
-  normals.forEach((v, i) => ctx.lineTo(toX(i), toY(v)));
+  normals.forEach((v, i) => {
+    if (i === resetDOY) { ctx.lineTo(toX(i - 1), toY(lo)); ctx.moveTo(toX(i), toY(lo)); }
+    ctx.lineTo(toX(i), toY(v));
+  });
   ctx.lineTo(toX(365), toY(lo));
   ctx.closePath();
   ctx.fill();
@@ -132,7 +142,7 @@ function drawLineChart(canvasEl, ringDef, normalsData, color, actualsEntries) {
   ctx.globalAlpha = 0.75;
   ctx.lineJoin = 'round';
   ctx.beginPath();
-  normals.forEach((v, i) => (i ? ctx.lineTo(toX(i), toY(v)) : ctx.moveTo(toX(i), toY(v))));
+  normals.forEach((v, i) => (i && i !== resetDOY ? ctx.lineTo(toX(i), toY(v)) : ctx.moveTo(toX(i), toY(v))));
   ctx.stroke();
   ctx.restore();
 
@@ -219,7 +229,9 @@ export function showRingChart(ringId) {
   if (!ringDef) return;
 
   const ringSt = ringState[ringId];
-  const data = ringSt.smooth && smoothedData[ringId] ? smoothedData[ringId] : currentData[ringId];
+  const cum = cumulativeFor(ringId);
+  const data = cum ? cum.normals
+    : ringSt.smooth && smoothedData[ringId] ? smoothedData[ringId] : currentData[ringId];
   const color = ringSt.color;
   const cityName = currentData.name ?? '';
   const normalsLabel = currentData.meta?.[ringId]?.source ?? 'Climate normals';
@@ -230,7 +242,7 @@ export function showRingChart(ringId) {
 
   const overlay = openChartModal(`
       <h2 style="color:${color}">${ringDef.label}</h2>
-      <p class="rc-subtitle">${cityName}${cityName ? ' · ' : ''}${ringDef.unit}</p>
+      <p class="rc-subtitle">${cityName}${cityName ? ' · ' : ''}${ringDef.unit}${cum ? ` · cumulative since ${cum.startLabel}` : ''}</p>
       <div class="rc-chart-wrap">
         <canvas class="rc-chart-canvas" width="${CHART_W}" height="${CHART_H}"></canvas>
       </div>
@@ -241,14 +253,15 @@ export function showRingChart(ringId) {
         </div>
         ${hasActuals ? `<div class="rc-legend-item">
           <div class="rc-swatch" style="background:none;border-top:1.5px dashed ${color}"></div>
-          Actuals (past 11 mo)
+          ${cum ? 'Actuals (this season)' : 'Actuals (past 11 mo)'}
         </div>` : ''}
       </div>`);
 
   drawLineChart(
     overlay.querySelector('.rc-chart-canvas'),
     ringDef, data, color,
-    hasActuals ? actuals[ringId] : null,
+    hasActuals ? (cum ? cum.entries : actuals[ringId]) : null,
+    { resetDOY: cum?.start ?? null },
   );
 }
 

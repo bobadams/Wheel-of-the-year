@@ -518,6 +518,74 @@ disagree with the rings it came from. There is nothing to cache and no separate
 refresh path — but note that `refreshSourceBadges()` is what re-renders the
 seasons panel and the legend, so a new load stage must keep calling it.
 
+## Cumulative rainfall — the whole rain year in one ring
+
+The rainfall ring has a **Cumulative** toggle in its own control panel
+(`ringState.rain.cumulative`, persisted with the other ring choices and carried
+in `?s=` links). Turned on, the ring *and* its actuals overlay become running
+totals since the start of the location's rain season instead of the amount per
+day — so the wheel answers the question people actually ask of rainfall: how
+much has fallen so far this season, and is that ahead of or behind normal? The
+gap between the dashed line and the ring's edge is the season's surplus or
+deficit, and the tooltip reads it out for any day (`1.65 in since Aug 1
+(actual: 3.51, +1.85)`).
+
+Everything lives in `src/data/cumulative.js`. `cumulativeFor(id)` returns one
+bundle — season start, the 365-point running total, the accumulated actuals, the
+normalization ceiling — or null when the ring is not in the mode, and every
+consumer goes through it: the ring and overlay in `draw/wheel.js`, the extreme
+marker in `draw/labels.js`, the scale in `draw/normalize.js`, the on-screen key,
+the tooltip, the ring chart, and the poster's printed key. One origin, so none of
+them can disagree about where the year starts. It is memoized on the identity of
+its input arrays, because the tooltip asks for it on every mousemove.
+
+**The season starts at the driest point of the year, snapped to the first of the
+nearest month** (Oakland → Aug 1). The trough is where cutting the year costs
+least: a location's whole wet season lands inside one ring, so no rain a
+resident counts as "this season" is filed under the previous one. The obvious
+alternative — the cumulative-anomaly pivot, where the rate first crosses the
+annual mean — puts Oakland's start at Nov 7 and files October's 0.85" under last
+season, which is not how anyone there counts it. Deriving the origin from the
+data also means a monsoon, a Mediterranean winter-wet and a uniform maritime
+year all work, in either hemisphere, with no table of water-year conventions.
+
+**It deliberately does not come from the derived seasons**, even though those
+name a wet season where there is one. A season boundary is drawn where the rain
+has already arrived — Oakland's cool wet season opens Nov 23, two and a half
+inches into its rain year — and a place whose seasons came out thermal offers no
+rain boundary at all. An accumulation needs an origin that exists everywhere and
+loses nothing.
+
+Four consequences, all of them load-bearing:
+
+- **The mode brings its own scale.** `computeNormBounds` short-circuits a
+  cumulative ring to `0 … max(the season's normal total, this year's total so
+  far)`. "Fixed" would clip every total past the daily ceiling and the stretched
+  modes would cut off the start of the season, so the Scale buttons — and
+  smoothing, which an accumulation has no use for — are greyed while it is on.
+- **The actuals overlay must not be re-sorted.** A season beginning in August
+  runs *past* the top of the wheel, so its entries go to `drawActualsLine` in
+  walk order with `{ ordered: true }`; sorting them by day of the year would fold
+  the arc back on itself. The same wrap is why `ringChart` breaks its line at the
+  reset rather than drawing a vertical fall across the plot.
+- **Only days inside the current season carry an actual.** The tooltip compares
+  season-to-date with season-to-date; for a day belonging to last season it shows
+  the normal alone, because a running total there would be a different season's
+  number.
+- **Accumulation reads the `{ doy, value }` display entries**, not the date-keyed
+  store. That window holds at most one observation per day of the year and covers
+  the trailing year, so walking forward from the season start visits exactly this
+  season's days, in date order.
+
+Two annotations change with the mode, because their usual wording would describe
+a drawing that is no longer there: the ring's extreme marker becomes a single
+`total 19.6" / SINCE AUG 1` at the last day of the season (a running total has no
+wettest day — its maximum is just the end), and both keys print the total and its
+start date in place of a day-by-day range.
+
+Nothing about the mode is fetched or cached: it is derived from normals and
+actuals the app already holds, and storing it could only make it stale.
+
 ## Printing a poster
 
 `printPoster(sizeKey)` composes a **portrait, self-contained SVG** of the whole
@@ -1164,3 +1232,5 @@ There is no test suite. The project has no test runner, no test files, and no CI
 | Add a stage to the location load | `loadLocation()` in `src/main.js` — paint it, then `record()` its own patch |
 | Change what UI state persists across visits | `RING_FIELDS` in `src/data/prefs.js`, and the matching default in `defaultRingState()` / `DISPLAY_DEFAULTS` (`src/state.js`) |
 | Add a control that must persist | call `savePrefs()` from its handler in `src/ui/controls.js` |
+| Change how the rain year's start is chosen | `seasonStart()` in `src/data/cumulative.js` |
+| Let another ring offer a running total | `CUMULATIVE_RINGS` in `src/data/cumulative.js` (a flux only — snow *depth* is already an accumulation) |

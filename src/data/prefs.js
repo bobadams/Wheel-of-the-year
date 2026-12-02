@@ -24,7 +24,7 @@ const SAVE_DEBOUNCE_MS = 250;
 
 // The per-ring fields that belong to the user. Everything else on a ring
 // (label, unit, normalization bounds) belongs to RING_DEFS.
-const RING_FIELDS = ['visible', 'color', 'thickness', 'opacity', 'smooth', 'normMode', 'collapsed'];
+const RING_FIELDS = ['visible', 'color', 'thickness', 'opacity', 'smooth', 'normMode', 'collapsed', 'cumulative'];
 
 // Held here so a save triggered by, say, a ring toggle doesn't drop the
 // location that a previous visit recorded.

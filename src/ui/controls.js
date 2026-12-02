@@ -2,6 +2,7 @@ import { RING_DEFS } from '../data/ringDefs.js';
 import { ringOrder, ringState, displayState, currentData, seasons, ringHasData } from '../state.js';
 import { seasonRangeLabel } from '../data/seasons.js';
 import { savePrefs } from '../data/prefs.js';
+import { CUMULATIVE_RINGS } from '../data/cumulative.js';
 import { rebuildLegend } from './legend.js';
 import { showEviAnalysis } from './eviAnalysis.js';
 import { showSeasonsChart } from './seasonsChart.js';
@@ -100,16 +101,20 @@ export function buildRingControls() {
         </div>
         ${r.categorical ? `<div id="season-panel">${seasonPanel()}</div>` : `
         <div class="color-row"><label>Color</label><input type="color" value="${s.color}" data-id="${id}" data-action="color"></div>
-        <div class="misc-row" style="padding-left:1.3rem">
+        <div class="misc-row" id="smooth-row-${id}" style="padding-left:1.3rem${s.cumulative ? ';opacity:.4;pointer-events:none' : ''}">
           <span class="misc-label">Smoothing</span>
           <button class="toggle ${s.smooth ? 'on' : ''}" data-id="${id}" data-action="toggleSmooth"></button>
         </div>
-        <div class="misc-row" style="padding-left:1.3rem;align-items:center;gap:.3rem">
+        <div class="misc-row" id="scale-row-${id}" style="padding-left:1.3rem;align-items:center;gap:.3rem${s.cumulative ? ';opacity:.4;pointer-events:none' : ''}">
           <span class="misc-label">Scale</span>
           <div class="norm-btn-group" style="flex:1">
             ${NORM_MODES.map(m => `<button class="norm-btn${s.normMode === m.id ? ' active' : ''}" data-id="${id}" data-norm="${m.id}" title="${m.title}">${m.label}</button>`).join('')}
           </div>
-        </div>`}
+        </div>
+        ${CUMULATIVE_RINGS.has(id) ? `<div class="misc-row" style="padding-left:1.3rem">
+          <span class="misc-label">Cumulative</span>
+          <button class="toggle ${s.cumulative ? 'on' : ''}" data-id="${id}" data-action="toggleCumulative" title="Show a running total since the start of this location's rain season — normals and actuals both — instead of the amount per day"></button>
+        </div>` : ''}`}
         ${id === 'evi' ? `<div class="misc-row" style="padding-left:1.3rem"><a id="evi-map-link" href="" target="_blank" style="display:none;font-size:.75rem">View sampled pixel on map</a></div>` : ''}
         ${id === 'wind' ? `<div class="misc-row" style="padding-left:1.3rem"><span class="misc-label">Wind direction</span><button class="toggle ${displayState.windBarbs ? 'on' : ''}" data-action="toggleWindBarbs" title="Show wind direction markers at the base of the wind ring"></button></div>` : ''}
       </div>`;
@@ -218,6 +223,8 @@ function handleControlClick(e) {
   if (toggle) { toggleRing(toggle); return; }
   const smoothBtn = e.target.closest('[data-action="toggleSmooth"]');
   if (smoothBtn) { toggleSmooth(smoothBtn); return; }
+  const cumBtn = e.target.closest('[data-action="toggleCumulative"]');
+  if (cumBtn) { toggleCumulative(cumBtn); return; }
   const windBarbsBtn = e.target.closest('[data-action="toggleWindBarbs"]');
   if (windBarbsBtn) { toggleDisplay(windBarbsBtn, 'windBarbs'); return; }
   const normBtn = e.target.closest('[data-norm][data-id]');
@@ -268,6 +275,28 @@ function toggleSmooth(btn) {
   ringState[id].smooth = !ringState[id].smooth;
   btn.classList.toggle('on', ringState[id].smooth);
   _draw?.(); savePrefs();
+}
+
+function toggleCumulative(btn) {
+  const id = btn.dataset.id;
+  ringState[id].cumulative = !ringState[id].cumulative;
+  btn.classList.toggle('on', ringState[id].cumulative);
+  syncCumulativeRows(id);
+  _draw?.(); rebuildLegend(); savePrefs();
+}
+
+/**
+ * Grey the controls a running total leaves nothing to act on: it carries its own
+ * scale (see draw/normalize.js), and smoothing an accumulation does nothing.
+ */
+function syncCumulativeRows(id) {
+  const off = !!ringState[id].cumulative;
+  ['smooth-row', 'scale-row'].forEach(prefix => {
+    const el = document.getElementById(`${prefix}-${id}`);
+    if (!el) return;
+    el.style.opacity       = off ? '.4'  : '';
+    el.style.pointerEvents = off ? 'none' : '';
+  });
 }
 
 function updateRingColor(id, val) {

@@ -4,6 +4,7 @@ import { ringState, displayState, currentData, seasons } from '../state.js';
 import { seasonRangeLabel } from '../data/seasons.js';
 import { computeNormBounds } from '../draw/normalize.js';
 import { hasSeries } from '../data/locationCache.js';
+import { cumulativeFor } from '../data/cumulative.js';
 import { INK } from '../draw/theme.js';
 
 /**
@@ -55,8 +56,14 @@ export function rebuildLegend() {
     const b = bounds[r.id] ?? { lo: r.normLo, hi: r.normHi };
     const fmt = RING_LABELS[r.id]?.fmt ?? (v => `${v}`);
     d.title = currentData.meta?.[r.id]?.source ?? r.source;
+    // A cumulative ring always starts at zero, so the floor says nothing; what
+    // the reader needs is the total it builds to and the date it counts from.
+    const cum = cumulativeFor(r.id);
+    const range = cum
+      ? `${fmt(cum.total)} total since ${cum.startLabel}`
+      : `${fmt(b.lo)} – ${fmt(b.hi)}`;
     d.innerHTML = `<div class="legend-swatch" style="background:${color}"></div>`
-      + `${r.label} <span class="legend-range">${fmt(b.lo)} – ${fmt(b.hi)}</span>`;
+      + `${r.label} <span class="legend-range">${range}</span>`;
     el.appendChild(d);
   });
 

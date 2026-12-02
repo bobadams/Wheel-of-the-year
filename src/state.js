@@ -12,7 +12,7 @@ export const ringOrder = ['temp', 'rain', 'daylight', 'evi', 'wind', 'dewpoint',
 // build's new default color (or visibility) still reaches everyone who never
 // overrode it.
 export function defaultRingState(r) {
-  return { visible: r.defaultVisible !== false, color: r.color, thickness: 1.0, opacity: 1.0, smooth: true, normMode: r.defaultNormMode, collapsed: true };
+  return { visible: r.defaultVisible !== false, color: r.color, thickness: 1.0, opacity: 1.0, smooth: true, normMode: r.defaultNormMode, collapsed: true, cumulative: false };
 }
 
 // Per-ring UI state

@@ -1,5 +1,6 @@
 import { RING_DEFS } from '../data/ringDefs.js';
 import { ringState } from '../state.js';
+import { cumulativeFor } from '../data/cumulative.js';
 
 function percentile(sorted, p) {
   const idx = (p / 100) * (sorted.length - 1);
@@ -11,6 +12,15 @@ export function computeNormBounds(data) {
   const bounds = {};
   RING_DEFS.forEach(r => {
     if (r.categorical) return;   // no per-day value, so nothing to scale
+
+    // A running total brings its own scale: zero at the season start, the
+    // season's own total at the outer edge (or this year's, where it is running
+    // wetter than normal). None of the Scale modes has anything to say about it
+    // — "fixed" would clip every total past the daily ceiling, and both
+    // stretched modes would cut off the start of the season.
+    const cum = cumulativeFor(r.id);
+    if (cum) { bounds[r.id] = { lo: 0, hi: cum.hi }; return; }
+
     const arr = data[r.id];
     const mode = ringState[r.id]?.normMode ?? r.defaultNormMode;
     if (!Array.isArray(arr)) {

@@ -3,6 +3,7 @@ import { canvas, ringState, currentData, smoothedData } from '../state.js';
 import { doy2angle, polar, norm, uprightTangent } from './canvas.js';
 import { INK, R, hairline, haloText } from './theme.js';
 import { doyLabel } from '../data/calendar.js';
+import { cumulativeFor, seasonEnd } from '../data/cumulative.js';
 
 /**
  * The extremes of each ring: where in the year it peaks and bottoms out.
@@ -37,28 +38,46 @@ export function drawMinMaxMarkers(layouts, normBounds) {
     const cfg = RING_LABELS[r.id];
     const { lo, hi } = normBounds?.[r.id] ?? { lo: r.normLo, hi: r.normHi };
 
-    let maxD = 0, minD = 0;
-    refData.forEach((v, i) => { if (v > refData[maxD]) maxD = i; if (v < refData[minD]) minD = i; });
-    // Snap to the midpoint of any flat plateau so labels don't skew to its early
-    // edge. The plateau is followed around the circle in both directions: DOY 0
-    // is the winter solstice, so the shortest day's plateau straddles the two
-    // ends of the array, and a forward-only scan put its label days late.
-    const plateauMid = (first) => {
-      const n = refData.length, v = refData[first];
-      let back = 0, fwd = 0;
-      while (back < n - 1 && refData[(first - back - 1 + n) % n] === v) back++;
-      while (back + fwd < n - 1 && refData[(first + fwd + 1) % n] === v) fwd++;
-      return (first + Math.floor((fwd - back) / 2) + n) % n;
-    };
-    maxD = plateauMid(maxD);
-    minD = plateauMid(minD);
+    // A running total has no wettest or driest day: its maximum is simply the
+    // last day of the season and its minimum the first. One marker at the end of
+    // the season says what the mode is for — what the year comes to, and the
+    // date it is counted from.
+    const cum = cumulativeFor(r.id);
+    const points = [];
+    if (cum) {
+      points.push({
+        dayIdx: seasonEnd(cum.start),
+        val: cum.total,
+        value: `total ${cfg.fmt(cum.total)}`,
+        date: `SINCE ${cum.startLabel.toUpperCase()}`,
+      });
+    } else {
+      let maxD = 0, minD = 0;
+      refData.forEach((v, i) => { if (v > refData[maxD]) maxD = i; if (v < refData[minD]) minD = i; });
+      // Snap to the midpoint of any flat plateau so labels don't skew to its early
+      // edge. The plateau is followed around the circle in both directions: DOY 0
+      // is the winter solstice, so the shortest day's plateau straddles the two
+      // ends of the array, and a forward-only scan put its label days late.
+      const plateauMid = (first) => {
+        const n = refData.length, v = refData[first];
+        let back = 0, fwd = 0;
+        while (back < n - 1 && refData[(first - back - 1 + n) % n] === v) back++;
+        while (back + fwd < n - 1 && refData[(first + fwd + 1) % n] === v) fwd++;
+        return (first + Math.floor((fwd - back) / 2) + n) % n;
+      };
+      maxD = plateauMid(maxD);
+      minD = plateauMid(minD);
+      [[maxD, 'max'], [minD, 'min']].forEach(([dayIdx, type]) => points.push({
+        dayIdx,
+        val: dispData[dayIdx],
+        value: `${type === 'max' ? cfg.maxWord : cfg.minWord} ${cfg.fmt(dispData[dayIdx])}`,
+        date: doyLabel(dayIdx).toUpperCase(),
+      }));
+    }
 
-    [[maxD, 'max'], [minD, 'min']].forEach(([dayIdx, type]) => {
-      const val   = dispData[dayIdx];
+    points.forEach(({ dayIdx, val, value, date }) => {
       const peakR = innerR + norm(val, lo, hi) * maxThick;
       const angle = doy2angle(dayIdx + 0.5);
-      const value = `${type === 'max' ? cfg.maxWord : cfg.minWord} ${cfg.fmt(val)}`;
-      const date  = doyLabel(dayIdx).toUpperCase();
 
       ctx.font = `italic ${size}px 'Crimson Pro',serif`;
       const w1 = ctx.measureText(value).width;
